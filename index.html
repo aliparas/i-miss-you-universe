@@ -1,0 +1,111 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>I miss you · two planets</title>
+<style>
+  html, body { margin: 0; height: 100%; overflow: hidden; background: #020208; } body { --ink: #ffe4ee; --back: #1c1024; }
+  canvas { display: block; touch-action: none; }
+  #km { position: fixed; left: 0; right: 0; top: 4.5%; text-align: center; color: #ffe4ee; font: 54px/1 Pen, cursive; text-shadow: 0 2px 16px #000; pointer-events: none; z-index: 4; }
+  #km small { display: block; font: italic 14px Georgia, serif; opacity: .8; margin-top: 4px; }
+  .place { position: fixed; transform: translate(-50%, 0); font: 23px/1 Pen, cursive; color: #ffe4ee; text-shadow: 0 1px 8px #000; pointer-events: none; z-index: 3; }
+</style>
+<script type="importmap">{ "imports": { "three": "./vendor/three/build/three.module.js", "three/addons/": "./vendor/three/examples/jsm/" } }</script>
+</head>
+<body>
+<div id="km"></div><div class="place" id="pa"></div><div class="place" id="pb"></div>
+<script type="module">
+// Two planets, far apart. Every "I miss you" you send crosses the dark and pulls them a little closer.
+// Tap anywhere to send one. When the distance is zero, all the words close into a heart around them.
+// Made with code by @aliparas122. The first version, a sun with orbits of words, was by @arpita_techai.
+import * as THREE from 'three';
+import { credit, line, card, button, chime, whoosh, thump, ease, clamp, mix, fonts, onTap, filming } from './kit/kit.js';
+
+// ---------------------------------------------------------------- make it yours
+const ME = 'Lahore', YOU = 'Toronto', DISTANCE = 11106;      // two places and the kilometres between them
+const HOME = 'Home.';                                         // the last word
+const SAY = [['I miss you', 'English'], ['تمہاری یاد آتی ہے', 'Urdu'], ['Te extraño', 'Spanish'], ['Tu me manques', 'French: "you are missing from me"'], ['会いたい', 'Japanese: "I want to see you"'], ['Mi manchi', 'Italian'],
+  ['보고 싶어', 'Korean'], ['Seni özledim', 'Turkish'], ['मुझे तुम्हारी याद आती है', 'Hindi'], ['Ich vermisse dich', 'German'], ['Saudades', 'Portuguese: missing, with love in it'], ['اشتقت إليك', 'Arabic']];
+
+await fonts; credit();
+const renderer = new THREE.WebGLRenderer({ antialias: true }); renderer.setPixelRatio(Math.min(2, devicePixelRatio)); renderer.setSize(innerWidth, innerHeight); document.body.prepend(renderer.domElement);
+const scene = new THREE.Scene(), camera = new THREE.PerspectiveCamera(45, innerWidth / innerHeight, .1, 600), T = { value: 0 }, HOMEK = { value: 0 };
+
+// ---------------------------------------------------------------- deep space
+const NOISE = `float h3(vec3 p){ return fract(sin(dot(p, vec3(127.1,311.7,74.7))) * 43758.5453); }
+float n3(vec3 p){ vec3 i = floor(p), f = fract(p); f = f*f*(3.-2.*f); return mix(mix(mix(h3(i),h3(i+vec3(1,0,0)),f.x),mix(h3(i+vec3(0,1,0)),h3(i+vec3(1,1,0)),f.x),f.y),mix(mix(h3(i+vec3(0,0,1)),h3(i+vec3(1,0,1)),f.x),mix(h3(i+vec3(0,1,1)),h3(i+vec3(1,1,1)),f.x),f.y),f.z); }
+float fbm(vec3 p){ float a = .5, s = 0.; for (int i = 0; i < 5; i++) { s += a * n3(p); p = p * 2.03 + 7.1; a *= .5; } return s; }`;
+scene.add(new THREE.Mesh(new THREE.SphereGeometry(300, 32, 24), new THREE.ShaderMaterial({ side: THREE.BackSide, depthWrite: false, uniforms: { k: HOMEK }, vertexShader: 'varying vec3 d; void main(){ d = normalize(position); gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.); }',
+  fragmentShader: `varying vec3 d; uniform float k; ${NOISE} void main(){ float a = fbm(d * 2.6), b = fbm(d * 5.1 + 9.); vec3 c = vec3(.006,.006,.022) + vec3(.13,.03,.15) * pow(a, 3.) * 1.5 + vec3(.02,.07,.17) * pow(b, 3.) * 1.2; gl_FragColor = vec4(c * (1. + k * .7), 1.); }` })));
+{ const p = [], c = []; for (let i = 0; i < 3500; i++) { const v = new THREE.Vector3().randomDirection().multiplyScalar(150 + Math.random() * 120), b = .3 + Math.random() ** 3; p.push(v.x, v.y, v.z); c.push(b, b * (.85 + Math.random() * .15), b); }
+  const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(p, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(c, 3)); scene.add(new THREE.Points(g, new THREE.PointsMaterial({ size: 1.5, sizeAttenuation: false, vertexColors: true, transparent: true, opacity: .9 }))); }
+
+// ---------------------------------------------------------------- the two planets
+const beat = [{ value: 0 }, { value: 0 }];
+const planet = (land, sea, air, seed, bt) => {
+  const g = new THREE.Group(), uni = { t: T, seed: { value: seed }, land: { value: new THREE.Color(land) }, sea: { value: new THREE.Color(sea) }, air: { value: new THREE.Color(air) }, b: bt, sun: { value: new THREE.Vector3(.4, .55, .75).normalize() } };
+  g.add(new THREE.Mesh(new THREE.SphereGeometry(2, 96, 64), new THREE.ShaderMaterial({ uniforms: uni, vertexShader: 'varying vec3 p, n, e; void main(){ p = position * .5; n = normalize(normalMatrix * normal); vec4 m = modelViewMatrix * vec4(position, 1.); e = normalize(-m.xyz); gl_Position = projectionMatrix * m; }',
+    fragmentShader: `varying vec3 p, n, e; uniform float t, seed, b; uniform vec3 land, sea, air, sun; ${NOISE} void main(){ float a = t * .07; vec3 q = vec3(p.x * cos(a) + p.z * sin(a), p.y, -p.x * sin(a) + p.z * cos(a)); float h = fbm(q * 2.4 + seed), l = smoothstep(.47, .53, h);
+      vec3 c = mix(sea * (.7 + .5 * h), land * (.55 + 1.1 * fbm(q * 7. + seed)), l); float cl = smoothstep(.52, .72, fbm(q * 3.2 + seed * 2. + vec3(t * .02, 0., 0.))); c = mix(c, vec3(1.), cl * .75);
+      float d = dot(normalize(n), sun), lit = smoothstep(-.15, .75, d); float city = l * (1. - cl) * step(.74, n3(q * 34.)) * smoothstep(.12, -.12, d); c = c * (lit * 1.05 + .035) + vec3(1., .72, .36) * city * .9;
+      float f = pow(1. - max(0., dot(normalize(n), normalize(e))), 2.6); c += air * f * (.25 + lit * .9 + b * 1.4) + air * b * .25; gl_FragColor = vec4(pow(c, vec3(.80)), 1.); }` })));
+  g.add(new THREE.Mesh(new THREE.SphereGeometry(2.6, 48, 32), new THREE.ShaderMaterial({ uniforms: uni, side: THREE.BackSide, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, vertexShader: 'varying vec3 n, e; void main(){ n = normalize(normalMatrix * normal); vec4 m = modelViewMatrix * vec4(position, 1.); e = normalize(-m.xyz); gl_Position = projectionMatrix * m; }', fragmentShader: 'varying vec3 n, e; uniform vec3 air; uniform float b; void main(){ float f = pow(max(0., -dot(normalize(n), normalize(e))), 3.2); gl_FragColor = vec4(air * f * (1.1 + b * 2.4), 1.); }' })));
+  scene.add(g); return g;
+};
+const A = planet('#c98a4e', '#7a3550', '#ff9a78', 3.1, beat[0]), B = planet('#6fa56a', '#1d4d92', '#7fb4ff', 11.7, beat[1]);
+
+// ---------------------------------------------------------------- the words: a small belt around each planet, later one big heart
+const CW = 512, CH = 72, at = document.createElement('canvas'); at.width = CW * 2; at.height = CH * 6; const ax = at.getContext('2d'); ax.fillStyle = '#fff'; ax.textBaseline = 'middle';
+const cells = SAY.map(([t], i) => { ax.font = '600 42px Georgia, "Noto Serif", serif'; const x = (i % 2) * CW, y = (i / 2 | 0) * CH, w = Math.min(CW - 16, ax.measureText(t).width + 12); ax.textAlign = 'left'; ax.direction = 'ltr'; ax.fillText(t, x + 6, y + CH / 2 + 2, CW - 16); return [x / at.width, 1 - (y + CH) / at.height, w / at.width, w / CH]; });
+const atlas = new THREE.CanvasTexture(at); atlas.anisotropy = 4;
+const N = 620, wg = new THREE.InstancedBufferGeometry(); { const q = new THREE.PlaneGeometry(1, 1); wg.index = q.index; wg.attributes.position = q.attributes.position; wg.attributes.uv = q.attributes.uv; }
+const cell = new Float32Array(N * 4), seed = new Float32Array(N * 4); for (let i = 0; i < N; i++) { cell.set(cells[Math.random() * cells.length | 0], i * 4); seed.set([i / N, Math.random(), Math.random(), i % 2], i * 4); }
+wg.setAttribute('aCell', new THREE.InstancedBufferAttribute(cell, 4)); wg.setAttribute('aS', new THREE.InstancedBufferAttribute(seed, 4)); wg.instanceCount = N;
+const wu = { map: { value: atlas }, t: T, k: HOMEK, a: { value: A.position }, b: { value: B.position }, big: { value: 1 } };
+const belt = new THREE.Mesh(wg, new THREE.ShaderMaterial({ uniforms: wu, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, vertexShader: `attribute vec4 aCell, aS; uniform float t, k, big; uniform vec3 a, b; varying vec2 u; varying float o; varying vec3 c;
+  void main(){ float r = 3. + pow(aS.y, 1.6) * 2.2, g = aS.x * 6.2832 * 7. + t * .55 / pow(r * .33, 1.5); vec3 own = aS.w < .5 ? a : b; float tilt = aS.w < .5 ? .42 : -.36; vec3 p = own + vec3(cos(g) * r, sin(g) * r * sin(tilt) * .75 + (aS.z - .5) * .25, sin(g) * r * cos(tilt));
+    float q = clamp(k * 1.9 - aS.z * .9, 0., 1.); q = q * q * (3. - 2. * q); float th0 = aS.x * 6.2832 + t * .08, th = th0 + .30 * sin(2. * th0), s = (.36 + aS.y * .045) * big; vec3 h = vec3(16. * pow(sin(th), 3.), 13. * cos(th) - 5. * cos(2. * th) - 2. * cos(3. * th) - cos(4. * th) + 1.5, (aS.z - .5) * 3.) * s;
+    float up = sin(q * 3.1416); p = mix(p, h, q) + vec3(cos(aS.z * 40. + q * 6.), sin(aS.z * 40. + q * 6.), 1.) * up * 3.; float sz = mix(.24, .30, q) * (.8 + aS.y * .5); vec4 m = modelViewMatrix * vec4(p, 1.); m.xy += position.xy * vec2(aCell.w, 1.) * sz; gl_Position = projectionMatrix * m;
+    u = aCell.xy + uv * vec2(aCell.z, ${(1 / 6).toFixed(5)}); o = mix(.25 + .65 * smoothstep(-r, r, sin(g) * r), .95, q); c = mix(aS.w < .5 ? vec3(1., .72, .60) : vec3(.68, .82, 1.), vec3(1., .62, .74), q); }`,
+  fragmentShader: 'uniform sampler2D map; varying vec2 u; varying float o; varying vec3 c; void main(){ float g = texture2D(map, u).a; if (g < .05) discard; gl_FragColor = vec4(c * g * o, 1.); }' })); belt.frustumCulled = false; scene.add(belt);
+
+// ---------------------------------------------------------------- one message crossing the dark, with a tail of light
+const soft = (() => { const c = document.createElement('canvas'); c.width = c.height = 64; const x = c.getContext('2d'), g = x.createRadialGradient(32, 32, 0, 32, 32, 32); g.addColorStop(0, '#fff'); g.addColorStop(.3, 'rgba(255,255,255,.45)'); g.addColorStop(1, 'rgba(255,255,255,0)'); x.fillStyle = g; x.fillRect(0, 0, 64, 64); return new THREE.CanvasTexture(c); })();
+const TAIL = 900, tp = new Float32Array(TAIL * 3).fill(9999), tc = new Float32Array(TAIL * 3), tail = Array.from({ length: TAIL }, () => ({ age: 9 })), tg = new THREE.BufferGeometry(); let tn = 0; tg.setAttribute('position', new THREE.BufferAttribute(tp, 3)); tg.setAttribute('color', new THREE.BufferAttribute(tc, 3));
+const dust = new THREE.Points(tg, new THREE.PointsMaterial({ size: .42, map: soft, vertexColors: true, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending })); dust.frustumCulled = false; scene.add(dust);
+const flights = []; let sent = 0, landed = 0, km = DISTANCE, homeAt = -1;
+function send(quiet) {
+  if (homeAt >= 0 || sent >= SAY.length) return; const i = sent++, [text, lang] = SAY[i], c = document.createElement('canvas'); c.width = 768; c.height = 96; const x = c.getContext('2d'); x.font = '600 60px Georgia, "Noto Serif", serif'; x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillStyle = '#fff2ea'; x.shadowColor = '#ff8fa8'; x.shadowBlur = 16; x.fillText(text, 384, 50, 740);
+  const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: new THREE.CanvasTexture(c), transparent: true, depthWrite: false, depthTest: false })); s.scale.set(6.4, .8, 1); scene.add(s); flights.push({ s, t: 0, side: i % 2 ? 1 : -1, i, back: i % 3 === 2 }); chime(i, .6); chime(i + 2, .3, .1); whoosh(.14, 1.6, 500, 1800);
+  if (!quiet) line(lang, { place: 'low', size: 25, at: '78%', hold: 2.4 });
+}
+function goHome() { if (homeAt >= 0) return; homeAt = T.value; line(''); line('', { place: 'low' }); whoosh(.4, 3, 200, 1500); for (let i = 0; i < 14; i++) chime(i, .35, i * .2); thump(.8, 60); }
+function again() { sent = landed = 0; homeAt = -1; km = DISTANCE; for (const f of flights.splice(0)) scene.remove(f.s); line(filming ? '' : 'Tap anywhere to send one', { place: 'low', size: 30, at: '78%', hold: 9 }); }
+onTap(renderer.domElement, () => send()); button('Send one', () => send()); button('Come home', goHome); button('Start again', again); again();
+
+// ---------------------------------------------------------------- every frame
+const kmEl = document.getElementById('km'), pa = document.getElementById('pa'), pb = document.getElementById('pb'); pa.textContent = ME; pb.textContent = YOU;
+let last = 0, gap = 1, shownKm = DISTANCE; const v = new THREE.Vector3(), w = new THREE.Vector3(), c1 = new THREE.Vector3();
+const put = (el, g, k) => { v.copy(g.position); v.y -= 2.75; v.project(camera); el.style.left = `${(v.x + 1) / 2 * innerWidth}px`; el.style.top = `${(1 - v.y) / 2 * innerHeight}px`; el.style.opacity = k; };
+function resize() { camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix(); renderer.setSize(innerWidth, innerHeight); }
+addEventListener('resize', resize); window.site = { send, goHome, again, get sent() { return sent; }, get landed() { return landed; } };
+renderer.setAnimationLoop(ms => {
+  const t = ms / 1000, dt = Math.min(.05, Math.max(0, t - last)); last = t; T.value = t; const h = homeAt < 0 ? 0 : t - homeAt, k = homeAt < 0 ? 0 : ease(h / 4.2), tall = clamp((1.15 - innerWidth / innerHeight) / .5);
+  HOMEK.value = homeAt < 0 ? Math.max(0, HOMEK.value - dt * .7) : clamp((h - 1.2) / 4);
+  gap += ((1 - landed / SAY.length * .62) - gap) * Math.min(1, dt * 1.7);
+  const far = mix(mix(10.5, 4.5, tall), 2.35, k) * mix(mix(.52, 1, gap), 1, k), rise = mix(mix(1.6, 6.4, tall) * mix(.55, 1, gap), 0, k), spin = k * Math.PI * 2 + (h > 4.2 ? (h - 4.2) * .35 : 0);
+  const px = Math.cos(spin) * far, pz = Math.sin(spin) * far * .9; A.position.set(-px, rise * Math.cos(spin) + Math.sin(t * .7) * .12, pz); B.position.set(px, -rise * Math.cos(spin) + Math.sin(t * .6 + 2) * .12, -pz);
+  const aspect = innerWidth / innerHeight, dist = mix(mix(24, Math.max(27, 19 / aspect), tall), Math.max(24, 21 / aspect), k); camera.position.set(Math.sin(t * .12) * 1.6, 1.4 + Math.sin(t * .17), dist); camera.lookAt(0, mix(.6 * tall, -.6, k), 0); wu.big.value = 1;
+  for (const b of beat) b.value *= Math.exp(-dt * 2.2); if (k > .9) { const p = Math.pow(Math.max(0, Math.sin(t * 2.6)), 8) * .5; beat[0].value = Math.max(beat[0].value, p); beat[1].value = Math.max(beat[1].value, p); }
+  for (const f of [...flights]) { f.t += dt / 2.3; const e = ease(f.t), a = f.back ? B : A, b = f.back ? A : B; c1.addVectors(a.position, b.position).multiplyScalar(.5).add(w.set(f.side * 4 * tall, f.side * 3 * (1 - tall) + 1, 5)); v.copy(a.position).multiplyScalar((1 - e) ** 2).addScaledVector(c1, 2 * e * (1 - e)).addScaledVector(b.position, e * e);
+    f.s.position.copy(v); const z = Math.min(1, f.t * 5, (1 - f.t) * 5); f.s.scale.set(6.4 * z, .8 * z, 1); f.s.material.opacity = z; for (let i = 0; i < 4; i++) { const q = tail[tn], j = tn++ % TAIL; tn %= TAIL; Object.assign(q, { age: 0, warm: !f.back, x: (Math.random() - .5) * .3, y: (Math.random() - .5) * .3 }); tp.set([v.x + (Math.random() - .5) * 1.6 * z, v.y + (Math.random() - .5) * .3, v.z - .1], j * 3); }
+    if (f.t >= 1) { scene.remove(f.s); flights.splice(flights.indexOf(f), 1); landed++; beat[f.back ? 0 : 1].value = 1; thump(.5); chime(f.i + 4, .4); if (landed === SAY.length) setTimeout(goHome, 1200); } }
+  tail.forEach((q, i) => { q.age += dt; const o = Math.max(0, 1 - q.age / 1.8); tp[i * 3] += q.x * dt || 0; tp[i * 3 + 1] += q.y * dt || 0; tc.set(q.warm ? [o, o * .55, o * .5] : [o * .5, o * .72, o], i * 3); }); tg.attributes.position.needsUpdate = tg.attributes.color.needsUpdate = true;
+  km = homeAt >= 0 ? DISTANCE * (1 - landed / SAY.length * .62) * (1 - ease(h / 4)) : DISTANCE * (1 - landed / SAY.length * .62); shownKm += (km - shownKm) * Math.min(1, dt * 4); if (shownKm < 1) shownKm = 0;
+  if (k > .98 && shownKm === 0) { if (kmEl.dataset.h !== '1') { kmEl.dataset.h = '1'; kmEl.innerHTML = `${HOME}<small>0 km</small>`; } } else { kmEl.dataset.h = ''; kmEl.innerHTML = `${Math.round(shownKm).toLocaleString('en')} km<small>between us</small>`; }
+  put(pa, A, 1 - k); put(pb, B, 1 - k); renderer.render(scene, camera);
+});
+</script>
+</body>
+</html>
